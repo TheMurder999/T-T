@@ -1,0 +1,235 @@
+"""HTML-шаблоны приложения."""
+
+DAYS_FULL = ["Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье"]
+
+# ============================================================
+# БАЗОВЫЙ ШАБЛОН (обёртка)
+# ============================================================
+BASE_TEMPLATE = """
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>📚 Attendance Tracker</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #f4f6f8; color: #333; }
+  header { background: linear-gradient(135deg, #2c3e50, #3498db); color: white; padding: 20px 30px; }
+  header h1 { font-size: 24px; }
+  header p { opacity: 0.85; font-size: 14px; margin-top: 4px; }
+  nav { background: #34495e; padding: 0 30px; display: flex; flex-wrap: wrap; }
+  nav a { color: white; text-decoration: none; padding: 12px 18px; transition: background 0.2s; }
+  nav a:hover, nav a.active { background: #3498db; }
+  .container { padding: 25px 30px; max-width: 1200px; margin: 0 auto; }
+  .card { background: white; border-radius: 8px; padding: 25px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin-bottom: 20px; }
+  .card h2 { color: #2c3e50; margin-bottom: 15px; font-size: 20px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #eee; }
+  th { background: #ecf0f1; font-weight: 600; color: #2c3e50; }
+  tr:hover { background: #f9f9f9; }
+  .btn { display: inline-block; padding: 8px 14px; background: #3498db; color: white; border: none; border-radius: 4px; cursor: pointer; text-decoration: none; font-size: 14px; transition: background 0.2s; }
+  .btn:hover { background: #2980b9; }
+  .btn-success { background: #27ae60; } .btn-success:hover { background: #229954; }
+  .btn-danger  { background: #e74c3c; } .btn-danger:hover  { background: #c0392b; }
+  .btn-warn    { background: #f39c12; } .btn-warn:hover    { background: #d68910; }
+  .btn-small   { padding: 5px 10px; font-size: 13px; }
+  input[type=text], input[type=date], select {
+    padding: 8px 12px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px;
+  }
+  input:focus, select:focus { outline: none; border-color: #3498db; }
+  .flash { padding: 12px 16px; border-radius: 4px; margin-bottom: 15px; }
+  .flash.success { background: #d4edda; color: #155724; }
+  .flash.error   { background: #f8d7da; color: #721c24; }
+  .info-box { background: #e8f4f8; border-left: 4px solid #3498db; padding: 12px 16px; margin: 10px 0; border-radius: 4px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+  @media (max-width: 700px) { .grid-2 { grid-template-columns: 1fr; } nav { padding: 0 10px; } .container { padding: 15px; } }
+  .status-present { background: #d4edda; }
+  .status-absent  { background: #f8d7da; }
+  .status-sick    { background: #fff3cd; }
+  .status-none    { background: #f5f5f5; color: #999; }
+</style>
+</head>
+<body>
+<header>
+  <h1>📚 Attendance Tracker</h1>
+  <p>Система учёта посещаемости учеников</p>
+</header>
+<nav>
+  <a href="/" {% if active=='home' %}class="active"{% endif %}>📋 Посещаемость</a>
+  <a href="/students" {% if active=='students' %}class="active"{% endif %}>👥 Ученики</a>
+  <a href="/schedule" {% if active=='schedule' %}class="active"{% endif %}>📅 Расписание</a>
+  <a href="/stats" {% if active=='stats' %}class="active"{% endif %}>📊 Статистика</a>
+  <a href="/report" {% if active=='report' %}class="active"{% endif %}>📄 Отчёт</a>
+</nav>
+<div class="container">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, msg in messages %}
+      <div class="flash {{ cat }}">{{ msg }}</div>
+    {% endfor %}
+  {% endwith %}
+  {{ content|safe }}
+</div>
+</body>
+</html>
+"""
+
+
+# ============================================================
+# ШАБЛОНЫ СТРАНИЦ
+# ============================================================
+def render_index(students, marks, lessons, dow, d):
+    rows = ""
+    for s in students:
+        st = marks.get(s["id"])
+        cls = f"status-{st}" if st else "status-none"
+        label = {
+            "present": "✅ Присутствует",
+            "absent": "❌ Отсутствует",
+            "sick": "🤒 Болеет"
+        }.get(st, "— не отмечен —")
+        rows += f"""
+        <tr>
+          <td>{s['name']}</td>
+          <td class="{cls}">{label}</td>
+          <td>
+            <a class="btn btn-success btn-small" href="/mark/{s['id']}?date={d}&status=present">✅</a>
+            <a class="btn btn-danger btn-small"  href="/mark/{s['id']}?date={d}&status=absent">❌</a>
+            <a class="btn btn-warn btn-small"    href="/mark/{s['id']}?date={d}&status=sick">🤒</a>
+            <a class="btn btn-small" style="background:#95a5a6" href="/mark/{s['id']}?date={d}&status=clear">🔄</a>
+          </td>
+        </tr>"""
+
+    if lessons:
+        lessons_str = ", ".join(f"{l['time']} — {l['subject']}" for l in lessons)
+        info = f'<div class="info-box"><b>📅 По расписанию на {DAYS_FULL[dow]}:</b> {lessons_str}</div>'
+    else:
+        info = f'<div class="info-box" style="border-left-color:#f39c12;background:#fef5e7;">⚠️ На {DAYS_FULL[dow]} занятий по расписанию нет</div>'
+
+    empty_msg = '<tr><td colspan="3" style="text-align:center;color:#999;">Нет учеников. Добавьте их во вкладке «Ученики».</td></tr>'
+
+    return f"""
+    <div class="card">
+      <h2>📋 Посещаемость</h2>
+      <form method="get" style="margin:15px 0; display:flex; gap:10px; align-items:center;">
+        <label>Дата:</label>
+        <input type="date" name="date" value="{d}">
+        <button class="btn" type="submit">Открыть</button>
+      </form>
+      {info}
+      <table>
+        <thead><tr><th>Ученик</th><th>Статус</th><th>Действия</th></tr></thead>
+        <tbody>{rows if rows else empty_msg}</tbody>
+      </table>
+    </div>"""
+
+
+def render_students(rows):
+    items = ""
+    for s in rows:
+        items += f"""<tr>
+          <td>{s['id']}</td><td>{s['name']}</td>
+          <td><a class="btn btn-danger btn-small" href="/students/del/{s['id']}" onclick="return confirm('Удалить ученика и всю его историю?')">🗑 Удалить</a></td>
+        </tr>"""
+    empty_msg = '<tr><td colspan="3" style="text-align:center;color:#999;">Список пуст</td></tr>'
+    return f"""
+    <div class="card">
+      <h2>👥 Управление учениками</h2>
+      <form method="post" style="margin:15px 0; display:flex; gap:10px;">
+        <input type="text" name="name" placeholder="ФИО ученика" required style="flex:1;">
+        <button class="btn btn-success" type="submit">➕ Добавить</button>
+      </form>
+      <table>
+        <thead><tr><th>ID</th><th>ФИО</th><th>Действия</th></tr></thead>
+        <tbody>{items if items else empty_msg}</tbody>
+      </table>
+    </div>"""
+
+
+def render_schedule(rows):
+    items = ""
+    for r in rows:
+        items += f"""<tr>
+          <td>{DAYS_FULL[r['day_of_week']]}</td>
+          <td>{r['time']}</td>
+          <td>{r['subject']}</td>
+          <td><a class="btn btn-danger btn-small" href="/schedule/del/{r['id']}" onclick="return confirm('Удалить занятие?')">🗑</a></td>
+        </tr>"""
+    options = "".join(f'<option value="{i}">{DAYS_FULL[i]}</option>' for i in range(7))
+    empty_msg = '<tr><td colspan="4" style="text-align:center;color:#999;">Расписание пустое</td></tr>'
+    return f"""
+    <div class="card">
+      <h2>📅 Расписание занятий</h2>
+      <form method="post" style="margin:15px 0;">
+        <div class="grid-2">
+          <div>
+            <label>День недели:</label><br>
+            <select name="day" style="width:100%;">{options}</select>
+          </div>
+          <div>
+            <label>Время (ЧЧ:ММ):</label><br>
+            <input type="text" name="time" value="15:00" required style="width:100%;">
+          </div>
+        </div>
+        <div style="margin-top:10px;">
+          <label>Предмет / группа:</label><br>
+          <input type="text" name="subject" placeholder="Математика" required style="width:100%;">
+        </div>
+        <button class="btn btn-success" type="submit" style="margin-top:15px;">➕ Добавить занятие</button>
+      </form>
+      <table>
+        <thead><tr><th>День</th><th>Время</th><th>Предмет</th><th>Действия</th></tr></thead>
+        <tbody>{items if items else empty_msg}</tbody>
+      </table>
+    </div>"""
+
+
+def render_stats(rows):
+    items = ""
+    for r in rows:
+        pct = f"{r['p']/r['total']*100:.1f}%" if r['total'] else "—"
+        items += f"""<tr>
+          <td>{r['name']}</td>
+          <td style="color:#27ae60;">{r['p']}</td>
+          <td style="color:#e74c3c;">{r['a']}</td>
+          <td style="color:#f39c12;">{r['s']}</td>
+          <td>{r['total']}</td>
+          <td><b>{pct}</b></td>
+        </tr>"""
+    empty_msg = '<tr><td colspan="6" style="text-align:center;color:#999;">Нет данных</td></tr>'
+    return f"""
+    <div class="card">
+      <h2>📊 Общая статистика</h2>
+      <table>
+        <thead><tr><th>Ученик</th><th>✅ Был</th><th>❌ Не был</th><th>🤒 Болел</th><th>Всего</th><th>% посещ.</th></tr></thead>
+        <tbody>{items if items else empty_msg}</tbody>
+      </table>
+    </div>"""
+
+
+def render_report(start, end, filt):
+    return f"""
+    <div class="card">
+      <h2>📄 Составление отчёта</h2>
+      <p style="color:#666;margin-bottom:15px;">Отчёт формируется за период и включает только даты, в которые по расписанию есть занятия.</p>
+      <form method="post">
+        <div class="grid-2">
+          <div>
+            <label>С даты:</label><br>
+            <input type="date" name="start" value="{start}" style="width:100%;">
+          </div>
+          <div>
+            <label>По дату:</label><br>
+            <input type="date" name="end" value="{end}" style="width:100%;">
+          </div>
+        </div>
+        <div style="margin-top:15px;">
+          <label>Фильтр:</label><br>
+          <select name="filter" style="width:100%;">
+            <option value="all" {'selected' if filt=='all' else ''}>Все ученики</option>
+            <option value="bad" {'selected' if filt=='bad' else ''}>Только с посещаемостью &lt; 80%</option>
+          </select>
+        </div>
+        <button class="btn btn-success" type="submit" style="margin-top:20px;">📥 Сформировать и скачать CSV</button>
+      </form>
+    </div>"""
