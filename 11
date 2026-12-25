@@ -1,0 +1,186 @@
+"""Attendance Tracker — веб-приложение для учёта посещаемости."""
+from flask import Flask, render_template_string, request, redirect, url_for, send_file, flash
+from datetime import date, datetime
+import csv
+import io
+
+from database import (
+    init_db, get_students, add_student, delete_student,
+    get_marks, set_mark, get_schedule, add_schedule, delete_schedule,
+    get_lessons_for_date, get_stats, get_report_data
+)
+from templates import (
+    BASE_TEMPLATE, render_index, render_students,
+    render_schedule, render_stats, render_report
+)
+
+app = Flask(__name__)
+app.secret_key = "attendance-tracker-secret-key"
+
+
+def render(content, active="home"):
+    return render_template_string(BASE_TEMPLATE, content=content, active=active)
+
+
+# ============================================================
+# МАРШРУТЫ
+# ============================================================
+@app.route("/")
+def index():
+    d = request.args.get("date", date.today().isoformat())
+    students = get_students()
+    marks = get_marks(d)
+    lessons, dow = get_lessons_for_date(d)
+    content = render_index(students, marks, lessons, dow, d)
+    return render(content, "home")
+
+
+@app.route("/mark/<int:sid>")
+def mark(sid):
+    d = request.args.get("date")
+    st = request.args.get("status")
+    set_mark(sid, d, st)
+    return redirect(url_for("index", date=d))
+
+
+# ---------- Ученики ----------
+@app.route("/students")
+def students():
+    rows = get_students()
+    content = render_students(rows)
+    return render(content, "students")
+
+
+@app.route("/students", methods=["POST"])
+def students_add():
+    name = request.form.get("name", "").strip()
+    if not name:
+        flash("Введите ФИО ученика", "error")
+        return redirect(url_for("students"))
+    ok, msg = add_student(name)
+    flash(msg, "success" if ok else "error")
+    return redirect(url_for("students"))
+
+
+@app.route("/students/del/<int:sid>")
+def students_del(sid):
+    delete_student(sid)
+    flash("Ученик удалён", "success")
+    return redirect(url_for("students"))
+
+
+# ---------- Расписание ----------
+@app.route("/schedule")
+def schedule():
+    rows = get_schedule()
+    content = render_schedule(rows)
+    return render(content, "schedule")
+
+
+@app.route("/schedule", methods=["POST"])
+def schedule_add():
+    day = int(request.form.get("day"))
+    time = request.form.get("time", "").strip()
+    subj = request.form.get("subject", "").strip()
+    if not time or not subj:
+        flash("Заполните все поля", "error")
+        return redirect(url_for("schedule"))
+    try:
+        datetime.strptime(time, "%H:%M")
+    except ValueError:
+        flash("Неверный формат времени (нужно ЧЧ:ММ)", "error")
+        return redirect(url_for("schedule"))
+    add_schedule(day, time, subj)
+    flash("Занятие добавлено", "success")
+    return redirect(url_for("schedule"))
+
+
+@app.route("/schedule/del/<int:sid>")
+def schedule_del(sid):
+    delete_schedule(sid)
+    flash("Занятие удалено", "success")
+    return redirect(url_for("schedule"))
+
+
+# ---------- Статистика ----------
+@app.route("/stats")
+def stats():
+    rows = get_stats()
+    content = render_stats(rows)
+    return render(content, "stats")
+
+
+# ---------- Отчёт ----------
+@app.route("/report", methods=["GET", "POST"])
+def report():
+    start = request.form.get("start", (date.today() - __import__('datetime').timedelta(days=30)).isoformat())
+    end = request.form.get("end", date.today().isoformat())
+    filt = request.form.get("filter", "all")
+
+    if request.method == "POST":
+        return redirect(url_for("report_download", start=start, end=end, filter=filt))
+
+    content = render_report(start, end, filt)
+    return render(content, "report")
+
+
+@app.route("/report/download")
+def report_download():
+    start = request.args.get("start")
+    end = request.args.get("end")
+    filt = request.args.get("filter", "all")
+
+    students, dates, marks = get_report_data(start, end, filt)
+
+    if not dates:
+        flash("В выбранном периоде нет дней с занятиями по расписанию", "error")
+        return redirect(url_for("report"))
+    if not students:
+        flash("Нет учеников, подходящих под фильтр", "error")
+        return redirect(url_for("report"))
+
+    output = io.StringIO()
+    w = csv.writer(output)
+    header = ["Ученик"] + [d.strftime("%d.%m (%a)") for d in dates] + ["Присутствий", "Всего дней", "% посещ."]
+    w.writerow(header)
+
+    total_p = 0
+    total_all = 0
+    for st in students:
+        row = [st["name"]]
+        p = 0
+        for d in dates:
+            s_val = marks[st["id"]].get(d.isoformat(), "")
+            row.append({"present": "✅", "absent": "❌", "sick": "🤒"}.get(s_val, "—"))
+            if s_val == "present":
+                p += 1
+        pct = f"{p/len(dates)*100:.0f}%" if dates else "—"
+        row.extend([p, len(dates), pct])
+        w.writerow(row)
+        total_p += p
+        total_all += len(dates)
+
+    w.writerow([])
+    w.writerow(["ИТОГО", "", "", "", f"Присутствий: {total_p}", f"Всего: {total_all}",
+                f"{total_p/total_all*100:.1f}%" if total_all else "—"])
+
+    output.seek(0)
+    b = io.BytesIO(output.getvalue().encode("utf-8-sig"))
+    return send_file(
+        b,
+        mimetype="text/csv",
+        as_attachment=True,
+        download_name=f"report_{start}_{end}.csv"
+    )
+
+
+# ============================================================
+# ЗАПУСК
+# ============================================================
+if __name__ == "__main__":
+    init_db()
+    print("=" * 50)
+    print("📚 Attendance Tracker запущен!")
+    print("🌐 Откройте в браузере: http://127.0.0.1:5000")
+    print("=" * 50)
+    app.run(debug=True, host="127.0.0.1", port=5000)
